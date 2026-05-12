@@ -1,0 +1,1 @@
+Open-source implementation of Warp's [session-sharing-protocol](https://github.com/warpdotdev/session-sharing-protocol)

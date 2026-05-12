@@ -1,0 +1,1004 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Warp Session __SESSION_ID__</title>
+  <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/css/xterm.min.css"
+        integrity="sha384-tStR1zLfWgsiXCF3IgfB3lBa8KmBe/lG287CL9WCeKgQYcp1bjb4/+mwN6oti4Co"
+        crossorigin="anonymous">
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #101114;
+      --panel: #181a20;
+      --line: #30333d;
+      --text: #f1f3f6;
+      --muted: #9ba3af;
+      --accent: #2dd4bf;
+      --warn: #facc15;
+      --bad: #fb7185;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); overflow: hidden; }
+    body {
+      min-height: 100%;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    .app {
+      height: 100dvh;
+      min-height: 100%;
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    .app.command-running { grid-template-rows: auto 1fr; }
+    header, footer {
+      min-width: 0;
+      background: var(--panel);
+      border-color: var(--line);
+    }
+    header {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 12px;
+      align-items: center;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--line);
+    }
+    .session {
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      white-space: nowrap;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--warn);
+      flex: 0 0 auto;
+    }
+    .dot.connected { background: var(--accent); }
+    .dot.failed { background: var(--bad); }
+    .id {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      color: var(--muted);
+    }
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+    button {
+      height: 32px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #20232b;
+      color: var(--text);
+      padding: 0 10px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover { border-color: #575d6b; }
+	    main { min-height: 0; min-width: 0; overflow: hidden; }
+	    #terminal {
+	      height: 100%;
+	      min-height: 0;
+	      min-width: 0;
+	    }
+	    .xterm { height: 100%; }
+	    .xterm .xterm-viewport { overflow-y: auto; }
+    footer {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 8px;
+      padding: 10px 12px;
+      border-top: 1px solid var(--line);
+    }
+    .app.command-running footer { display: none; }
+    input {
+      min-width: 0;
+      height: 36px;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #0c0d10;
+      color: var(--text);
+      padding: 0 10px;
+      font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    input:focus { outline: 2px solid rgba(45, 212, 191, 0.35); outline-offset: 0; }
+	    @media (max-width: 700px) {
+	      header { grid-template-columns: 1fr; align-items: start; }
+	      .meta { justify-content: space-between; }
+	      footer { grid-template-columns: minmax(0, 1fr) auto; padding: 8px; }
+	      button, input { min-height: 44px; font-size: 16px; }
+	    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="session">
+        <span id="dot" class="dot"></span>
+        <span id="status">Connecting</span>
+        <span class="id">__SESSION_ID__</span>
+      </div>
+      <div class="meta">
+        <span id="role">Reader</span>
+        <button id="reconnect" type="button">Reconnect</button>
+      </div>
+    </header>
+    <main><div id="terminal"></div></main>
+    <footer>
+      <input id="command" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" placeholder="Input">
+      <button id="send" type="button">Send</button>
+    </footer>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/xterm@5.5.0/lib/xterm.min.js"
+          integrity="sha384-J4qzUjBl1FxyLsl/kQPQIOeINsmp17OHYXDOMpMxlKX53ZfYsL+aWHpgArvOuof9"
+          crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.10.0/lib/addon-fit.min.js"
+          integrity="sha384-XGqKrV8Jrukp1NITJbOEHwg01tNkuXr6uB6YEj69ebpYU3v7FvoGgEg23C1Gcehk"
+          crossorigin="anonymous"></script>
+  <script>
+    const SESSION_ID = __SESSION_ID_JSON__;
+    const storageKey = `warp-session-viewer:${SESSION_ID}`;
+    const viewerState = JSON.parse(localStorage.getItem(storageKey) || '{}');
+    const anonId = viewerState.anonId || crypto.randomUUID();
+    let ws = null;
+	    let viewerId = null;
+	    let lastEventNo = null;
+	    let currentBufferId = null;
+	    let inputReplicaId = null;
+	    let writeSeqNo = 0;
+	    let inputSeqNo = 0;
+	    let commandRunning = false;
+	    let commandPending = false;
+	    let commandPendingTimer = null;
+	    const COMMAND_PENDING_TIMEOUT_MS = 10000;
+	    let inputSyncTimer = null;
+	    let applyingRemoteInput = false;
+	    let inputCrdt = null;
+
+    const appEl = document.querySelector('.app');
+    const dot = document.getElementById('dot');
+    const statusEl = document.getElementById('status');
+    const roleEl = document.getElementById('role');
+	    const input = document.getElementById('command');
+	    const sendButton = document.getElementById('send');
+	    const reconnectButton = document.getElementById('reconnect');
+	    const terminalEl = document.getElementById('terminal');
+	    const encoder = new TextEncoder();
+	    const decoder = new TextDecoder();
+
+    const NARROW_VIEWPORT_QUERY = matchMedia('(max-width: 700px)');
+    const term = new Terminal({
+      convertEol: true,
+      cursorBlink: true,
+      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
+      fontSize: NARROW_VIEWPORT_QUERY.matches ? 14 : 13,
+      theme: {
+        background: '#0c0d10',
+        foreground: '#f1f3f6',
+        cursor: '#2dd4bf',
+        selectionBackground: '#375a62',
+      },
+    });
+    const fitAddon = new FitAddon.FitAddon();
+    term.loadAddon(fitAddon);
+    term.open(terminalEl);
+    term.focus();
+    NARROW_VIEWPORT_QUERY.addEventListener('change', event => {
+      term.options.fontSize = event.matches ? 14 : 13;
+      scheduleFit();
+    });
+    let lastReportedSize = null;
+    let fitTimer = null;
+
+    function saveViewerState() {
+      localStorage.setItem(storageKey, JSON.stringify({ anonId }));
+    }
+
+    function setStatus(text, mode) {
+      statusEl.textContent = text;
+      dot.className = `dot ${mode || ''}`;
+    }
+
+    function setCommandRunning(running) {
+      commandRunning = running;
+      appEl.classList.toggle('command-running', running);
+      input.disabled = running;
+      sendButton.disabled = running;
+      if (running) {
+        clearTimeout(inputSyncTimer);
+        inputSyncTimer = null;
+        input.value = '';
+        term.focus();
+      }
+      scheduleFit();
+    }
+
+    function wsUrl(path) {
+      const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      return `${scheme}//${location.host}${path}`;
+    }
+
+    function send(message) {
+      if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+      ws.send(JSON.stringify(message));
+      return true;
+    }
+
+    function reportTerminalSize() {
+      if (!viewerId) return;
+      const cols = Math.max(2, term.cols || 80);
+      const rows = Math.max(1, term.rows || 24);
+      const key = `${cols}x${rows}`;
+      if (key === lastReportedSize) return;
+      lastReportedSize = key;
+      send({ ReportTerminalSize: { window_size: { num_rows: rows, num_cols: cols } } });
+    }
+
+    function fitTerminal() {
+      try {
+        fitAddon.fit();
+      } catch (_) {}
+      reportTerminalSize();
+      term.scrollToBottom();
+    }
+
+    function scheduleFit() {
+      clearTimeout(fitTimer);
+      fitTimer = setTimeout(fitTerminal, 60);
+    }
+
+	    function featureSupport() {
+	      return {
+	        supports_agent_view: true,
+	        supports_full_role: true,
+	        supports_full_role_for_real: true,
+	      };
+	    }
+
+	    const BASE_LAMPORT = { replica_id: '0', value: 0 };
+
+	    function cloneLamport(id) {
+	      return { replica_id: id.replica_id, value: Number(id.value || 0) };
+	    }
+
+	    function lamportKey(id) {
+	      return `${id.replica_id}:${Number(id.value || 0)}`;
+	    }
+
+	    function charLen(text) {
+	      return Array.from(text || '').length;
+	    }
+
+	    function sliceChars(text, start, end) {
+	      return Array.from(text || '').slice(start, end).join('');
+	    }
+
+	    function newInputCrdt(replicaId) {
+	      return {
+	        replicaId,
+	        nextLamport: 1,
+	        versions: {},
+	        fragments: [
+	          { id: cloneLamport(BASE_LAMPORT), startOffset: 0, text: '' },
+	        ],
+	        text: '',
+	      };
+	    }
+
+	    function resetInputCrdt(replicaId) {
+	      inputCrdt = newInputCrdt(replicaId);
+	      clearTimeout(inputSyncTimer);
+	      inputSyncTimer = null;
+	    }
+
+	    function observeLamport(id) {
+	      if (!id || !id.replica_id) return;
+	      const replicaId = id.replica_id;
+	      const value = Number(id.value || 0);
+	      inputCrdt.versions[replicaId] = Math.max(inputCrdt.versions[replicaId] || 0, value);
+	      if (replicaId === inputCrdt.replicaId) {
+	        inputCrdt.nextLamport = Math.max(inputCrdt.nextLamport, value + 1);
+	      }
+	    }
+
+	    function observeVersions(versions) {
+	      for (const [replicaId, value] of Object.entries(versions || {})) {
+	        inputCrdt.versions[replicaId] = Math.max(inputCrdt.versions[replicaId] || 0, Number(value || 0));
+	        if (replicaId === inputCrdt.replicaId) {
+	          inputCrdt.nextLamport = Math.max(inputCrdt.nextLamport, Number(value || 0) + 1);
+	        }
+	      }
+	    }
+
+	    function versionObserved(versions, id) {
+	      if (!id || !id.replica_id) return false;
+	      return Number((versions || {})[id.replica_id] || 0) >= Number(id.value || 0);
+	    }
+
+	    function alreadyObserved(id) {
+	      return versionObserved(inputCrdt.versions, id);
+	    }
+
+	    function visibleFragments() {
+	      return inputCrdt.fragments.filter(fragment => charLen(fragment.text) > 0);
+	    }
+
+	    function rebuildInputText() {
+	      inputCrdt.text = visibleFragments().map(fragment => fragment.text).join('');
+	    }
+
+	    function anchorAtOffset(offset) {
+	      let seen = 0;
+	      let last = { id: cloneLamport(BASE_LAMPORT), offset: 0 };
+	      for (const fragment of visibleFragments()) {
+	        const len = charLen(fragment.text);
+	        if (offset <= seen + len) {
+	          return {
+	            id: cloneLamport(fragment.id),
+	            offset: fragment.startOffset + Math.max(0, offset - seen),
+	          };
+	        }
+	        seen += len;
+	        last = { id: cloneLamport(fragment.id), offset: fragment.startOffset + len };
+	      }
+	      return last;
+	    }
+
+	    function offsetForAnchor(id, offset) {
+	      if (!id || id.replica_id === BASE_LAMPORT.replica_id) {
+	        return Math.max(0, Number(offset || 0));
+	      }
+	      let seen = 0;
+	      for (const fragment of visibleFragments()) {
+	        const len = charLen(fragment.text);
+	        const start = fragment.startOffset;
+	        const end = start + len;
+	        const target = Number(offset || 0);
+	        if (lamportKey(fragment.id) === lamportKey(id) && target >= start && target <= end) {
+	          return seen + (target - start);
+	        }
+	        seen += len;
+	      }
+	      return seen;
+	    }
+
+	    function insertOperationFragment(fragments, op) {
+	      if (op.new_text && charLen(op.new_text) > 0) {
+	        fragments.push({
+	          id: cloneLamport(op.lamport_timestamp),
+	          startOffset: 0,
+	          text: op.new_text,
+	        });
+	      }
+	    }
+
+	    function applyEditOperation(op) {
+	      if (!inputCrdt || !op || !op.lamport_timestamp) return false;
+	      if (alreadyObserved(op.lamport_timestamp)) {
+	        observeVersions(op.versions);
+	        return false;
+	      }
+
+	      const rangeStart = offsetForAnchor(op.start_id, op.start_character_offset);
+	      const rangeEnd = offsetForAnchor(op.end_id, op.end_character_offset);
+	      const start = Math.min(rangeStart, rangeEnd);
+	      const end = Math.max(rangeStart, rangeEnd);
+	      const nextFragments = [];
+	      let seen = 0;
+	      let inserted = false;
+
+	      for (const fragment of inputCrdt.fragments) {
+	        const len = charLen(fragment.text);
+	        const fragmentStart = seen;
+	        const fragmentEnd = seen + len;
+	        const overlaps = len > 0 && fragmentEnd > start && fragmentStart < end;
+
+	        if (!inserted && start <= fragmentStart) {
+	          insertOperationFragment(nextFragments, op);
+	          inserted = true;
+	        }
+
+	        if (!overlaps || !versionObserved(op.versions, fragment.id)) {
+	          nextFragments.push(fragment);
+	        } else {
+	          if (start > fragmentStart) {
+	            const prefixLen = start - fragmentStart;
+	            nextFragments.push({
+	              id: cloneLamport(fragment.id),
+	              startOffset: fragment.startOffset,
+	              text: sliceChars(fragment.text, 0, prefixLen),
+	            });
+	          }
+
+	          if (!inserted) {
+	            insertOperationFragment(nextFragments, op);
+	            inserted = true;
+	          }
+
+	          if (end < fragmentEnd) {
+	            const suffixStart = end - fragmentStart;
+	            nextFragments.push({
+	              id: cloneLamport(fragment.id),
+	              startOffset: fragment.startOffset + suffixStart,
+	              text: sliceChars(fragment.text, suffixStart, len),
+	            });
+	          }
+	        }
+
+	        seen = fragmentEnd;
+	      }
+
+	      if (!inserted) insertOperationFragment(nextFragments, op);
+	      inputCrdt.fragments = nextFragments.filter((fragment, index) => index === 0 || charLen(fragment.text) > 0);
+	      rebuildInputText();
+	      observeVersions(op.versions);
+	      observeLamport(op.lamport_timestamp);
+	      return true;
+	    }
+
+	    function buildReplaceInputOperation(newText) {
+	      const start = { id: cloneLamport(BASE_LAMPORT), offset: 0 };
+	      const end = anchorAtOffset(charLen(inputCrdt.text));
+	      const op = {
+	        lamport_timestamp: {
+	          replica_id: inputCrdt.replicaId,
+	          value: inputCrdt.nextLamport++,
+	        },
+	        versions: { ...inputCrdt.versions },
+	        start_id: start.id,
+	        start_character_offset: start.offset,
+	        end_id: end.id,
+	        end_character_offset: end.offset,
+	        new_text: newText,
+	      };
+	      applyEditOperation(op);
+	      return { Edit: op };
+	    }
+
+	    function sendInputUpdate(newText) {
+	      if (!viewerId || !currentBufferId || !inputCrdt || !inputCrdt.replicaId || commandRunning || commandPending) {
+	        return false;
+	      }
+	      if (newText === inputCrdt.text) return true;
+	      const op = buildReplaceInputOperation(newText);
+	      return send({
+	        UpdateInput: {
+	          id: {
+	            participant_id: viewerId,
+	            buffer_id: currentBufferId,
+	            op_no: inputSeqNo++,
+	          },
+	          ops: [Array.from(encoder.encode(JSON.stringify(op)))],
+	        },
+	      });
+	    }
+
+	    function scheduleInputSync() {
+	      if (applyingRemoteInput || commandRunning || commandPending) return;
+	      clearTimeout(inputSyncTimer);
+	      inputSyncTimer = setTimeout(() => {
+	        inputSyncTimer = null;
+	        sendInputUpdate(input.value);
+	      }, 80);
+	    }
+
+	    function flushInputSync() {
+	      clearTimeout(inputSyncTimer);
+	      inputSyncTimer = null;
+	      sendInputUpdate(input.value);
+	    }
+
+    function connect() {
+      if (ws) ws.close();
+	      // Preserve viewerId / lastEventNo / currentBufferId / inputReplicaId so the
+	      // next handshake can rejoin the session instead of starting from scratch.
+	      // commandPending is the only state that does not survive a WS reconnect:
+	      // any in-flight ExecuteCommand / SendAgentPrompt acks were either
+	      // delivered (and the matching event will surface them) or lost with the
+	      // socket. commandRunning is left alone because the long-running command
+	      // is still executing on the sharer regardless of our connection.
+	      setCommandPending(false);
+	      clearTimeout(inputSyncTimer);
+	      inputSyncTimer = null;
+      setStatus('Connecting', '');
+      ws = new WebSocket(wsUrl(`/sessions/join/${SESSION_ID}`));
+      ws.addEventListener('open', () => {
+        send({
+          Initialize: {
+            viewer_id: viewerId,
+            user_id: { anonymous_id: anonId, firebase_id_token: null },
+            last_received_event_no: lastEventNo,
+            latest_block_id: currentBufferId,
+            telemetry_context: null,
+            feature_support: featureSupport(),
+          }
+        });
+      });
+      ws.addEventListener('message', event => handleMessage(JSON.parse(event.data)));
+      ws.addEventListener('close', () => setStatus('Disconnected', 'failed'));
+      ws.addEventListener('error', () => setStatus('Connection error', 'failed'));
+    }
+
+	    function bytesToString(bytes) {
+	      return decoder.decode(new Uint8Array(bytes));
+	    }
+
+    function decodeByteField(value) {
+      if (!value) return new Uint8Array();
+      if (Array.isArray(value)) return new Uint8Array(value);
+      if (typeof value === 'string') {
+        const bin = atob(value);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      }
+      return new Uint8Array();
+    }
+
+    function serializedBlockIsRunning(block) {
+      return Boolean(
+        block &&
+        block.did_execute === true &&
+        (block.completed_ts === null || block.completed_ts === undefined)
+      );
+    }
+
+    function writeScrollback(scrollback) {
+      if (!scrollback || !Array.isArray(scrollback.blocks)) return false;
+      let lastSerializedBlockIsRunning = false;
+      for (const block of scrollback.blocks) {
+        let rawText;
+        try {
+          rawText = bytesToString(block.raw || []);
+        } catch (error) {
+          console.warn('scrollback block has non-utf8 raw bytes', error);
+          term.writeln('[unreadable scrollback block]');
+          continue;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(rawText);
+        } catch (error) {
+          // Block.raw is opaque per the protocol; the Warp client serializes
+          // it as a SerializedBlock JSON value. Anything else lands here.
+          console.warn('scrollback block is not a SerializedBlock JSON', error);
+          term.writeln('[unparseable scrollback block]');
+          continue;
+        }
+        lastSerializedBlockIsRunning = serializedBlockIsRunning(parsed);
+        const command = decodeByteField(parsed.stylized_command);
+        const output = decodeByteField(parsed.stylized_output);
+        if (!command.length && !output.length) {
+          console.warn('scrollback block missing stylized_command/output', parsed);
+          continue;
+        }
+        if (command.length) term.write(bytesToString(command));
+        if (command.length && output.length) term.write('\r\n');
+        if (output.length) term.write(bytesToString(output));
+        term.write('\r\n');
+      }
+      return Boolean(scrollback.is_alt_screen_active || lastSerializedBlockIsRunning);
+    }
+
+    function readU32LE(bytes, offset) {
+      return (bytes[offset] | (bytes[offset + 1] << 8) | (bytes[offset + 2] << 16) | (bytes[offset + 3] << 24)) >>> 0;
+    }
+
+    const LZ4_MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+    function decompressLz4SizePrepended(input) {
+      const src = input instanceof Uint8Array ? input : new Uint8Array(input);
+      if (src.length < 4) throw new Error('short lz4 payload');
+      const outLen = readU32LE(src, 0);
+      if (outLen > LZ4_MAX_OUTPUT_BYTES) {
+        throw new Error(`lz4 output too large: ${outLen}`);
+      }
+      const out = new Uint8Array(outLen);
+      let s = 4;
+      let d = 0;
+      while (s < src.length) {
+        const token = src[s++];
+        let literalLen = token >>> 4;
+        if (literalLen === 15) {
+          let value;
+          do {
+            if (s >= src.length) throw new Error('bad literal length');
+            value = src[s++];
+            literalLen += value;
+          } while (value === 255);
+        }
+        if (s + literalLen > src.length || d + literalLen > out.length) throw new Error('bad literal copy');
+        out.set(src.subarray(s, s + literalLen), d);
+        s += literalLen;
+        d += literalLen;
+        if (s >= src.length) break;
+        if (s + 2 > src.length) throw new Error('bad offset');
+        const offset = src[s] | (src[s + 1] << 8);
+        s += 2;
+        if (offset === 0 || offset > d) throw new Error('bad offset value');
+        let matchLen = token & 0x0f;
+        if (matchLen === 15) {
+          let value;
+          do {
+            if (s >= src.length) throw new Error('bad match length');
+            value = src[s++];
+            matchLen += value;
+          } while (value === 255);
+        }
+        matchLen += 4;
+        if (d + matchLen > out.length) throw new Error('bad match copy');
+        for (let i = 0; i < matchLen; i++) {
+          out[d + i] = out[d - offset + i];
+        }
+        d += matchLen;
+      }
+      if (d !== out.length) throw new Error('incomplete lz4 payload');
+      return out;
+    }
+
+    function ptyBytes(bytes) {
+      const raw = new Uint8Array(bytes || []);
+      try {
+        return decompressLz4SizePrepended(raw);
+      } catch (_) {
+        return raw;
+      }
+    }
+
+	    function stripWarpPrivateDcs(bytes) {
+	      const src = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+	      const out = [];
+      let i = 0;
+      while (i < src.length) {
+        if (
+          src[i] === 0x1b &&
+          src[i + 1] === 0x50 &&
+          src[i + 2] === 0x24 &&
+          src[i + 3] === 0x64
+        ) {
+          i += 4;
+          while (i < src.length) {
+            if (src[i] === 0x9c) {
+              i += 1;
+              break;
+            }
+            if (src[i] === 0x1b && src[i + 1] === 0x5c) {
+              i += 2;
+              break;
+            }
+            i += 1;
+          }
+          continue;
+        }
+        out.push(src[i]);
+        i += 1;
+	      }
+	      return new Uint8Array(out);
+	    }
+
+	    function decodeCrdtOperation(raw) {
+	      const bytes = Array.isArray(raw) ? new Uint8Array(raw) : decodeByteField(raw);
+	      return JSON.parse(decoder.decode(bytes));
+	    }
+
+	    function applyInputUpdate(update) {
+	      if (!update || !inputCrdt || !update.id || update.id.buffer_id !== currentBufferId) return;
+	      let changed = false;
+	      for (const raw of update.ops || []) {
+	        try {
+	          const op = decodeCrdtOperation(raw);
+	          if (op.Edit) changed = applyEditOperation(op.Edit) || changed;
+	        } catch (error) {
+	          term.writeln(`\r\n[shared input decode failed: ${error.message}]`);
+	        }
+	      }
+	      if (changed && !commandRunning && !commandPending) {
+	        applyingRemoteInput = true;
+	        input.value = inputCrdt.text;
+	        applyingRemoteInput = false;
+	      }
+	    }
+
+	    function writeNotice(text) {
+	      term.writeln(`\r\n[${text}]`);
+	    }
+
+	    function setCommandPending(pending) {
+	      commandPending = pending;
+	      if (commandPendingTimer !== null) {
+	        clearTimeout(commandPendingTimer);
+	        commandPendingTimer = null;
+	      }
+	      if (pending) {
+	        commandPendingTimer = setTimeout(() => {
+	          commandPendingTimer = null;
+	          if (commandPending) {
+	            commandPending = false;
+	            writeNotice('command request timed out');
+	          }
+	        }, COMMAND_PENDING_TIMEOUT_MS);
+	      }
+	    }
+
+	    function handleMessage(message) {
+	      if (message.JoinedSuccessfully) {
+	        const joined = message.JoinedSuccessfully;
+	        viewerId = joined.viewer_id;
+	        lastEventNo = joined.latest_event_no ?? null;
+	        currentBufferId = joined.init_block_id;
+	        inputReplicaId = joined.input_replica_id || `viewer-${viewerId}`;
+	        resetInputCrdt(inputReplicaId);
+	        roleEl.textContent = 'Reader';
+	        setCommandRunning(false);
+	        setCommandPending(false);
+	        input.value = '';
+	        term.reset();
+	        saveViewerState();
+	        setStatus('Connected', 'connected');
+	        const activeCommandFromScrollback = writeScrollback(joined.scrollback);
+	        if (activeCommandFromScrollback) setCommandRunning(true);
+	        send({ UpdateUserRole: { user_uid: joined.viewer_firebase_uid, role: 'Full' } });
+	        send({ RequestRole: 'Full' });
+	        setTimeout(fitTerminal, 0);
+	        setTimeout(fitTerminal, 250);
+	        return;
+      }
+	      if (message.RejoinedSuccessfully) {
+	        setStatus('Connected', 'connected');
+	        return;
+	      }
+	      if (message.InputUpdated) {
+	        applyInputUpdate(message.InputUpdated);
+	        return;
+	      }
+	      if (message.InputUpdateRejected) {
+	        writeNotice(`input update rejected: ${message.InputUpdateRejected.reason}`);
+	        return;
+	      }
+	      if (message.CommandExecutionRequestInFlight) {
+	        setCommandPending(true);
+	        return;
+	      }
+	      if (message.CommandExecutionRequestFailed) {
+	        setCommandPending(false);
+	        writeNotice(`command request failed: ${message.CommandExecutionRequestFailed.reason}`);
+	        return;
+	      }
+	      if (message.WriteToPtyRequestFailed) {
+	        writeNotice(`pty write failed: ${message.WriteToPtyRequestFailed.reason}`);
+	        return;
+	      }
+	      if (message.RoleRequestInFlight) {
+	        return;
+	      }
+	      if (message.RoleRequestResponse) {
+	        const response = message.RoleRequestResponse;
+	        if (response.Approved) {
+	          roleEl.textContent = response.Approved.new_role;
+	        } else if (response.Rejected) {
+	          writeNotice(`role request rejected: ${response.Rejected.reason}`);
+	        }
+	        return;
+	      }
+	      if (message.AgentPromptRequestInFlight) {
+	        return;
+	      }
+	      if (message.AgentPromptRequestFailed) {
+	        writeNotice(`agent prompt failed: ${message.AgentPromptRequestFailed.reason}`);
+	        return;
+	      }
+	      if (message.ControlActionRequestFailed) {
+	        writeNotice(`control action failed: ${message.ControlActionRequestFailed.reason}`);
+	        return;
+	      }
+	      if (message.ViewerRemoved) {
+	        setStatus('Removed', 'failed');
+	        writeNotice(`removed from session: ${message.ViewerRemoved.reason}`);
+	        if (ws) ws.close();
+	        return;
+	      }
+	      if (message.ParticipantRoleChanged) {
+	        const update = message.ParticipantRoleChanged;
+	        if (update.participant_id === viewerId) {
+          roleEl.textContent = update.role === 'Full' ? 'Full' : update.role;
+        }
+        return;
+      }
+      if (message.OrderedTerminalEvent) {
+        const event = message.OrderedTerminalEvent;
+        lastEventNo = event.event_no;
+        const eventType = event.event_type;
+	        if (typeof eventType === 'string') {
+	          // Unit variants (no fields) come over the wire as a bare string.
+	          if (eventType === 'AgentConversationReplayStarted') {
+	            writeNotice('replaying agent conversation');
+	          } else if (eventType === 'AgentConversationReplayEnded') {
+	            writeNotice('agent conversation replay finished');
+	          } else {
+	            console.debug('unhandled ordered event type', eventType);
+	          }
+	        } else if (eventType.PtyBytesRead) {
+	          term.write(bytesToString(stripWarpPrivateDcs(ptyBytes(eventType.PtyBytesRead.bytes))));
+	        } else if (eventType.CommandExecutionStarted) {
+	          setCommandRunning(true);
+	          setCommandPending(false);
+	          clearTimeout(inputSyncTimer);
+	          inputSyncTimer = null;
+	        } else if (eventType.CommandExecutionFinished) {
+	          setCommandRunning(false);
+	          setCommandPending(false);
+	          currentBufferId = eventType.CommandExecutionFinished.next_block_id;
+	          resetInputCrdt(inputReplicaId);
+	          input.value = '';
+	        } else if (eventType.Resize) {
+	          // The sharer just told us its actual size, so don't bounce the
+	          // same dimensions right back at it. Update lastReportedSize before
+	          // scheduling the fit; reportTerminalSize will short-circuit when
+	          // our fitted size matches what the sharer announced.
+	          const size = eventType.Resize.window_size;
+	          if (size && typeof size.num_cols === 'number' && typeof size.num_rows === 'number') {
+	            lastReportedSize = `${size.num_cols}x${size.num_rows}`;
+	          }
+	          scheduleFit();
+	        } else if (eventType.AgentResponseEvent) {
+	          // The structured agent event is the protobuf MAA ResponseEvent
+	          // payload; agent stdout still arrives via PtyBytesRead so we
+	          // don't need to decode it here. Logged for devtools so a missing
+	          // agent-view feature is visible.
+	          console.debug('agent response event', eventType.AgentResponseEvent);
+	        } else {
+	          console.debug('unhandled ordered event type', eventType);
+	        }
+        return;
+      }
+      if (message.SessionEnded) {
+        setStatus('Ended', 'failed');
+        return;
+      }
+      if (message.FailedToJoin) {
+        setStatus('Join failed', 'failed');
+        term.writeln(JSON.stringify(message.FailedToJoin));
+        return;
+      }
+	      // Messages that don't drive UI state yet: ParticipantListUpdated /
+	      // ParticipantPresenceUpdated, ActivePromptUpdated,
+	      // UniversalDeveloperInputContextUpdated, the deprecated
+	      // LinkAccessLevelUpdated / TeamAccessLevelUpdated broadcasts, every
+	      // *Response (permission ack), Pong. They're acknowledged silently here so
+	      // the catch-all warn below only fires for unknown variants.
+	      if (
+	        message.ParticipantListUpdated ||
+	        message.ParticipantPresenceUpdated ||
+	        message.ActivePromptUpdated ||
+	        message.UniversalDeveloperInputContextUpdated ||
+	        message.LinkAccessLevelUpdated ||
+	        message.TeamAccessLevelUpdated ||
+	        message.LinkAccessLevelUpdateResponse ||
+	        message.TeamAccessLevelUpdateResponse ||
+	        message.AddGuestsResponse ||
+	        message.RemoveGuestResponse ||
+	        message.UpdatePendingUserRoleResponse ||
+	        message.Pong
+	      ) {
+	        return;
+	      }
+	      console.warn('unhandled viewer downstream message', message);
+	    }
+
+	    function writeToPty(bytes) {
+	      if (!viewerId) return false;
+	      return send({
+	        WriteToPty: {
+	          request_id: { participant_id: viewerId, op_no: writeSeqNo++ },
+	          bytes: Array.from(bytes),
+	        }
+	      });
+	    }
+
+	    function submitCommand() {
+	      const command = input.value;
+	      if (!viewerId) return;
+
+	      if (commandRunning) {
+	        input.value = '';
+	        if (command.length) writeToPty(encoder.encode(command));
+	        setTimeout(() => writeToPty(new Uint8Array([13])), command.length ? 40 : 0);
+	        return;
+	      }
+
+	      if (!currentBufferId || commandPending) return;
+	      flushInputSync();
+	      setCommandPending(true);
+	      input.value = '';
+	      if (!send({ ExecuteCommand: { buffer_id: currentBufferId, command } })) {
+	        setCommandPending(false);
+	      }
+	    }
+
+	    function replaceInputRange(start, end, text) {
+	      input.focus();
+	      input.setRangeText(text, start, end, 'end');
+	      scheduleInputSync();
+	    }
+
+	    function handlePromptTerminalData(data) {
+	      if (data === '\r') {
+	        submitCommand();
+	        return;
+	      }
+	      if (data === '\u007f') {
+	        const start = input.selectionStart ?? input.value.length;
+	        const end = input.selectionEnd ?? start;
+	        if (start !== end) {
+	          replaceInputRange(start, end, '');
+	        } else if (start > 0) {
+	          replaceInputRange(start - 1, start, '');
+	        }
+	        return;
+	      }
+	      if (data === '\x1b[D') {
+	        const next = Math.max(0, (input.selectionStart ?? input.value.length) - 1);
+	        input.setSelectionRange(next, next);
+	        return;
+	      }
+	      if (data === '\x1b[C') {
+	        const next = Math.min(input.value.length, (input.selectionEnd ?? input.value.length) + 1);
+	        input.setSelectionRange(next, next);
+	        return;
+	      }
+	      if (data === '\x1b[3~') {
+	        const start = input.selectionStart ?? input.value.length;
+	        const end = input.selectionEnd ?? start;
+	        replaceInputRange(start, end > start ? end : Math.min(input.value.length, start + 1), '');
+	        return;
+	      }
+
+	      const printable = Array.from(data)
+	        .filter(char => char === '\n' || char === '\t' || (char >= ' ' && char !== '\x7f'))
+	        .join('');
+	      if (!printable) return;
+	      replaceInputRange(input.selectionStart ?? input.value.length, input.selectionEnd ?? input.value.length, printable);
+	    }
+
+	    term.onData(data => {
+	      if (commandRunning) {
+	        writeToPty(encoder.encode(data));
+	      } else {
+	        handlePromptTerminalData(data);
+	      }
+	    });
+	    term.onResize(reportTerminalSize);
+	    terminalEl.addEventListener('click', () => {
+	      if (commandRunning) term.focus();
+	      else input.focus();
+	    });
+	    sendButton.addEventListener('click', submitCommand);
+	    input.addEventListener('input', scheduleInputSync);
+	    input.addEventListener('keydown', event => {
+	      if (event.key === 'Enter') {
+	        event.preventDefault();
+	        submitCommand();
+	      }
+	    });
+    reconnectButton.addEventListener('click', connect);
+    addEventListener('resize', scheduleFit);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleFit);
+    new ResizeObserver(scheduleFit).observe(terminalEl);
+    setTimeout(fitTerminal, 0);
+    connect();
+  </script>
+</body>
+</html>

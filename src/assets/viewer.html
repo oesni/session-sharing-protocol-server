@@ -11,9 +11,9 @@
   <style>
     :root {
       color-scheme: dark;
-      --bg: #101114;
-      --panel: #181a20;
-      --line: #30333d;
+      --bg: #0c0d10;
+      --panel: #0c0d10;
+      --line: rgba(48, 51, 61, 0.6);
       --text: #f1f3f6;
       --muted: #9ba3af;
       --accent: #2dd4bf;
@@ -34,29 +34,35 @@
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     .app.command-running { grid-template-rows: auto 1fr; }
+    main {
+      min-height: 0;
+      min-width: 0;
+      overflow: hidden;
+    }
+    #terminal { height: 100%; min-height: 0; min-width: 0; }
+    .xterm { height: 100%; }
+    .xterm .xterm-viewport { overflow-y: auto; }
     header, footer {
       min-width: 0;
-      background: var(--panel);
-      border-color: var(--line);
+      background: var(--bg);
     }
     header {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      gap: 12px;
+      gap: 10px;
       align-items: center;
-      padding: 10px 12px;
-      border-bottom: 1px solid var(--line);
+      padding: 3px 8px;
     }
     .session {
       min-width: 0;
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       white-space: nowrap;
     }
     .dot {
-      width: 10px;
-      height: 10px;
+      width: 8px;
+      height: 8px;
       border-radius: 50%;
       background: var(--warn);
       flex: 0 0 auto;
@@ -66,7 +72,7 @@
     .id {
       overflow: hidden;
       text-overflow: ellipsis;
-      font: 13px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       color: var(--muted);
     }
     .meta {
@@ -78,49 +84,46 @@
       white-space: nowrap;
     }
     button {
-      height: 32px;
+      height: 22px;
       border: 1px solid var(--line);
-      border-radius: 6px;
-      background: #20232b;
+      border-radius: 5px;
+      background: rgba(32, 35, 43, 0.65);
       color: var(--text);
-      padding: 0 10px;
-      font: inherit;
+      padding: 0 8px;
+      font: 12px inherit;
       cursor: pointer;
     }
     button:hover { border-color: #575d6b; }
-	    main { min-height: 0; min-width: 0; overflow: hidden; }
-	    #terminal {
-	      height: 100%;
-	      min-height: 0;
-	      min-width: 0;
-	    }
-	    .xterm { height: 100%; }
-	    .xterm .xterm-viewport { overflow-y: auto; }
+    button:disabled, input:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+    button:disabled:hover { border-color: var(--line); }
     footer {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
-      gap: 8px;
-      padding: 10px 12px;
-      border-top: 1px solid var(--line);
+      gap: 6px;
+      padding: 3px 8px;
     }
     .app.command-running footer { display: none; }
     input {
       min-width: 0;
-      height: 36px;
+      height: 22px;
       border: 1px solid var(--line);
-      border-radius: 6px;
-      background: #0c0d10;
+      border-radius: 5px;
+      background: rgba(0, 0, 0, 0.45);
       color: var(--text);
-      padding: 0 10px;
-      font: 14px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      padding: 0 8px;
+      font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     }
     input:focus { outline: 2px solid rgba(45, 212, 191, 0.35); outline-offset: 0; }
-	    @media (max-width: 700px) {
-	      header { grid-template-columns: 1fr; align-items: start; }
-	      .meta { justify-content: space-between; }
-	      footer { grid-template-columns: minmax(0, 1fr) auto; padding: 8px; }
-	      button, input { min-height: 44px; font-size: 16px; }
-	    }
+    @media (max-width: 700px) {
+      header { padding: 4px 8px; grid-template-columns: minmax(0, 1fr) auto; }
+      .id { display: none; }
+      .meta { justify-content: flex-end; }
+      footer { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 8px; }
+      button, input { min-height: 32px; font-size: 14px; }
+    }
   </style>
 </head>
 <body>
@@ -184,7 +187,7 @@
       convertEol: true,
       cursorBlink: true,
       fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace',
-      fontSize: NARROW_VIEWPORT_QUERY.matches ? 14 : 13,
+      fontSize: NARROW_VIEWPORT_QUERY.matches ? 18 : 20,
       theme: {
         background: '#0c0d10',
         foreground: '#f1f3f6',
@@ -197,7 +200,7 @@
     term.open(terminalEl);
     term.focus();
     NARROW_VIEWPORT_QUERY.addEventListener('change', event => {
-      term.options.fontSize = event.matches ? 14 : 13;
+      term.options.fontSize = event.matches ? 18 : 20;
       scheduleFit();
     });
     let lastReportedSize = null;
@@ -514,8 +517,11 @@
 	      clearTimeout(inputSyncTimer);
 	      inputSyncTimer = null;
       setStatus('Connecting', '');
-      ws = new WebSocket(wsUrl(`/sessions/join/${SESSION_ID}`));
-      ws.addEventListener('open', () => {
+      input.disabled = commandRunning;
+      sendButton.disabled = commandRunning;
+      const socket = new WebSocket(wsUrl(`/sessions/join/${SESSION_ID}`));
+      ws = socket;
+      socket.addEventListener('open', () => {
         send({
           Initialize: {
             viewer_id: viewerId,
@@ -527,9 +533,15 @@
           }
         });
       });
-      ws.addEventListener('message', event => handleMessage(JSON.parse(event.data)));
-      ws.addEventListener('close', () => setStatus('Disconnected', 'failed'));
-      ws.addEventListener('error', () => setStatus('Connection error', 'failed'));
+      socket.addEventListener('message', event => handleMessage(JSON.parse(event.data)));
+      socket.addEventListener('close', () => {
+        if (ws !== socket) return;
+        setStatus('Disconnected', 'failed');
+      });
+      socket.addEventListener('error', () => {
+        if (ws !== socket) return;
+        setStatus('Connection error', 'failed');
+      });
     }
 
 	    function bytesToString(bytes) {
@@ -587,8 +599,13 @@
         }
         if (command.length) term.write(bytesToString(command));
         if (command.length && output.length) term.write('\r\n');
-        if (output.length) term.write(bytesToString(output));
-        term.write('\r\n');
+        if (output.length) {
+          const outputText = bytesToString(output);
+          term.write(outputText);
+          if (!/[\r\n]$/.test(outputText)) term.write('\r\n');
+        } else {
+          term.write('\r\n');
+        }
       }
       return Boolean(scrollback.is_alt_screen_active || lastSerializedBlockIsRunning);
     }
@@ -807,6 +824,8 @@
 	      if (message.ViewerRemoved) {
 	        setStatus('Removed', 'failed');
 	        writeNotice(`removed from session: ${message.ViewerRemoved.reason}`);
+	        input.disabled = true;
+	        sendButton.disabled = true;
 	        if (ws) ws.close();
 	        return;
 	      }
@@ -866,10 +885,14 @@
       }
       if (message.SessionEnded) {
         setStatus('Ended', 'failed');
+        input.disabled = true;
+        sendButton.disabled = true;
         return;
       }
       if (message.FailedToJoin) {
         setStatus('Join failed', 'failed');
+        input.disabled = true;
+        sendButton.disabled = true;
         term.writeln(JSON.stringify(message.FailedToJoin));
         return;
       }
